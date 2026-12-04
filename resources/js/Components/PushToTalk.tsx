@@ -49,6 +49,7 @@ export function PushToTalk() {
     const beginRef = useRef<(event?: PointerEvent<HTMLButtonElement>) => void>(() => {});
     const endRef = useRef<() => void>(() => {});
     const busy = form.processing || voice?.status === 'queued' || voice?.status === 'running';
+    const voiceError = voice?.status === 'failed' ? voice.result : null;
 
     useEffect(() => {
         if (!voice) {
@@ -238,10 +239,10 @@ export function PushToTalk() {
 
     return (
         <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex max-w-sm flex-col items-end gap-2">
-            {(voice?.transcript || voice?.result) && (
+            {(voice?.transcript || (voice?.result && voice.status === 'finished')) && (
                 <div className="bg-card pointer-events-auto w-full rounded-lg border p-3 text-sm shadow" data-voice-status={voice?.status ?? 'idle'}>
                     {voice?.transcript && <p data-voice-transcript={voice.transcript}>{voice.transcript}</p>}
-                    {voice?.result && (voice.status === 'finished' || voice.status === 'failed') && <p data-voice-result={voice.result}>{voice.result}</p>}
+                    {voice?.result && voice.status === 'finished' && <p data-voice-result={voice.result}>{voice.result}</p>}
                 </div>
             )}
             <MicButton
@@ -249,7 +250,7 @@ export function PushToTalk() {
                 loading={busy}
                 label={`Speak (${TALK_KEY})`}
                 idleCaption=""
-                errorCaption={localMessage ?? undefined}
+                errorCaption={localMessage ?? voiceError ?? undefined}
                 data-voice-button
                 data-voice-key={TALK_KEY}
                 data-voice-holding={holding ? 'true' : 'false'}

@@ -7,6 +7,7 @@ use App\Domain\Crm\User;
 use App\Http\ActingUser;
 use App\Http\Errors\ErrorMessages;
 use App\Infrastructure\Persistence\Crm\VoiceRunStore;
+use App\Infrastructure\Voice\VoiceFailureMessage;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -64,7 +65,9 @@ class HandleInertiaRequests extends Middleware
                 'id' => $voice->id,
                 'status' => $voice->status,
                 'transcript' => $voice->transcript,
-                'result' => $voice->result,
+                'result' => $voice->status === 'failed'
+                    ? VoiceFailureMessage::fromDetail($voice->result ?? '')
+                    : $voice->result,
             ],
         ]);
     }

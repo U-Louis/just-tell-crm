@@ -85,7 +85,7 @@ export function MicButton({
         <style>{micStyles}</style>
       </div>
       <span
-        className={`-mt-1 flex h-8 w-44 items-start justify-center text-center text-xs leading-4 ${showingError ? "text-destructive" : "text-muted-foreground"}`}
+        className={`-mt-1 flex items-start justify-center text-center text-xs leading-4 ${showingError ? "h-auto min-h-8 w-64 text-destructive" : "h-8 w-44 text-muted-foreground"}`}
         role={showingError ? "status" : undefined}
         data-voice-message={showingError ? errorCaption : undefined}
       >

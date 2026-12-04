@@ -2,13 +2,16 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Voice\VoiceCatalog;
 use App\Infrastructure\Persistence\Crm\ContactRecord;
 use App\Infrastructure\Persistence\Crm\VoiceRunStore;
+use App\Infrastructure\Voice\VoiceFailureMessage;
 use App\Jobs\RunVoiceInstruction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
@@ -102,6 +105,44 @@ class VoiceTest extends TestCase
             return $request->url() === 'http://whisper.test/v1/transcribe'
                 && $request->hasHeader('Authorization', 'Bearer test-whisper');
         });
+    }
+
+    public function test_a_failed_voice_run_is_shared_as_an_understood_error(): void
+    {
+        $ada = User::factory()->create(['name' => 'Ada']);
+        $sessionId = str_repeat('a', 40);
+        $run = app(VoiceRunStore::class)->create($sessionId, $ada->id, 'et coucou c\'est un test');
+        app(VoiceRunStore::class)->fail($run->id, '[unknown] Invalid User API Key');
+
+        $request = HttpRequest::create('/');
+        $session = app('session')->driver();
+        $session->setId($sessionId);
+        $session->start();
+        $session->put('acting_user_id', $ada->id);
+        $request->setLaravelSession($session);
+
+        $shared = app(HandleInertiaRequests::class)->share($request);
+
+        $this->assertIsArray($shared['voice']);
+        $this->assertSame('failed', $shared['voice']['status']);
+        $this->assertSame('et coucou c\'est un test', $shared['voice']['transcript']);
+        $this->assertSame('The message was not understood : no LLM connected', $shared['voice']['result']);
+    }
+
+    public function test_voice_failure_message_names_the_reason(): void
+    {
+        $this->assertSame(
+            'The message was not understood : no LLM connected',
+            VoiceFailureMessage::fromAgent(['error' => '[unknown] Invalid User API Key'], ''),
+        );
+        $this->assertSame(
+            'The message was not understood : no LLM connected',
+            VoiceFailureMessage::fromDetail('The voice agent failed.'),
+        );
+        $this->assertSame(
+            'The message was not understood : the catalog is empty',
+            VoiceFailureMessage::fromDetail('The catalog is empty.'),
+        );
     }
 
     /**

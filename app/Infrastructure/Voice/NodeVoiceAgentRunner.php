@@ -37,8 +37,7 @@ final class NodeVoiceAgentRunner implements VoiceAgentRunner
 
         $payload = $this->payload($process->getOutput());
         if (! $process->isSuccessful() || ($payload['status'] ?? '') !== 'finished') {
-            $message = is_string($payload['result'] ?? null) ? $payload['result'] : trim($process->getErrorOutput());
-            throw new RuntimeException($message !== '' ? $message : 'The voice agent failed.');
+            throw new RuntimeException(VoiceFailureMessage::fromAgent($payload, $process->getErrorOutput()));
         }
 
         return is_string($payload['result'] ?? null) ? $payload['result'] : '';

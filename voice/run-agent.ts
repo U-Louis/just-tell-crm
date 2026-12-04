@@ -55,13 +55,21 @@ try {
         },
     });
 
-    process.stdout.write(JSON.stringify({ status: result.status, result: result.result ?? "" }));
+    process.stdout.write(JSON.stringify({
+        status: result.status,
+        result: result.result ?? "",
+        error: result.status === "finished" ? "" : (result.error?.message ?? ""),
+    }));
     if (result.status !== "finished") {
         process.exit(1);
     }
 } catch (error) {
-    const message = error instanceof CursorAgentError ? error.message : "The voice agent failed.";
+    const message = error instanceof CursorAgentError
+        ? error.message
+        : error instanceof Error
+            ? error.message
+            : "The voice agent failed.";
     process.stderr.write(`${message}\n`);
-    process.stdout.write(JSON.stringify({ status: "error", result: message }));
+    process.stdout.write(JSON.stringify({ status: "error", result: "", error: message }));
     process.exit(1);
 }
