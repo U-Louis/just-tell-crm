@@ -42,6 +42,22 @@ final class VoiceRunStore
         VoiceRunRecord::query()->whereKey($id)->update(['status' => 'running']);
     }
 
+    public function claim(int $id): bool
+    {
+        return VoiceRunRecord::query()
+            ->whereKey($id)
+            ->where('status', 'queued')
+            ->update(['status' => 'running']) === 1;
+    }
+
+    public function cancel(int $id): bool
+    {
+        return VoiceRunRecord::query()
+            ->whereKey($id)
+            ->whereIn('status', ['queued', 'running'])
+            ->update(['status' => 'cancelled']) === 1;
+    }
+
     public function finish(int $id, string $result): void
     {
         VoiceRunRecord::query()->whereKey($id)->update([

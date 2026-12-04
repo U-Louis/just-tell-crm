@@ -24,12 +24,13 @@ export type SharedProps = {
     productsUrl: string;
     selectActingUserUrl: string;
     voiceStoreUrl: string;
+    voiceCancelUrl: string;
     voice: VoiceRunState | null;
 };
 
 export type VoiceRunState = {
     id: number;
-    status: 'queued' | 'running' | 'finished' | 'failed';
+    status: 'queued' | 'running' | 'finished' | 'failed' | 'cancelled';
     transcript: string;
     result: string | null;
 };

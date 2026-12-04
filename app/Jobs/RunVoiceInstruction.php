@@ -20,17 +20,26 @@ final class RunVoiceInstruction implements ShouldQueue
     public function handle(VoiceRunStore $runs, VoiceAgentRunner $runner, CrmRepository $crm): void
     {
         $run = $runs->find($this->runId);
-        if ($run === null || $run->status === 'finished') {
+        if ($run === null || $run->status === 'finished' || $run->status === 'cancelled') {
             return;
         }
 
-        $runs->markRunning($run->id);
+        if (! $runs->claim($run->id)) {
+            return;
+        }
+
         $user = $crm->findUser($run->actingUserId);
 
         try {
             $result = $runner->run($run, $user === null ? 'unknown' : $user->name);
+            if ($runs->find($run->id)?->status === 'cancelled') {
+                return;
+            }
             $runs->finish($run->id, $result);
         } catch (Throwable $exception) {
+            if ($runs->find($run->id)?->status === 'cancelled') {
+                return;
+            }
             $runs->fail($run->id, $exception->getMessage());
         }
     }

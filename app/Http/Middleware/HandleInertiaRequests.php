@@ -61,6 +61,7 @@ class HandleInertiaRequests extends Middleware
             'productsUrl' => route('products.index'),
             'selectActingUserUrl' => route('acting-user.store'),
             'voiceStoreUrl' => route('voice.store'),
+            'voiceCancelUrl' => route('voice.cancel'),
             'voice' => $voice === null ? null : [
                 'id' => $voice->id,
                 'status' => $voice->status,

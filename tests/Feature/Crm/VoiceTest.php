@@ -2,11 +2,18 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Domain\Crm\CrmRepository;
+use App\Domain\Crm\VoiceRun;
+use App\Http\ActingUser;
+use App\Http\Controllers\Crm\VoiceController;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Voice\VoiceCatalog;
 use App\Infrastructure\Persistence\Crm\ContactRecord;
 use App\Infrastructure\Persistence\Crm\VoiceRunStore;
+use App\Infrastructure\Voice\NodeVoiceAgentRunner;
+use App\Infrastructure\Voice\VoiceAgentRunner;
 use App\Infrastructure\Voice\VoiceFailureMessage;
+use App\Infrastructure\Voice\VoiceStop;
 use App\Jobs\RunVoiceInstruction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,6 +23,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class VoiceTest extends TestCase
@@ -143,6 +151,110 @@ class VoiceTest extends TestCase
             'The message was not understood : the catalog is empty',
             VoiceFailureMessage::fromDetail('The catalog is empty.'),
         );
+    }
+
+    public function test_store_does_not_queue_a_clip_after_stop(): void
+    {
+        Bus::fake();
+        Http::fake([
+            'http://whisper.test/v1/transcribe' => Http::response([
+                'text' => 'create a contact named Northwind',
+                'language' => 'en',
+            ]),
+        ]);
+        $ada = User::factory()->create(['name' => 'Ada']);
+        app(VoiceStop::class)->mark('token-1');
+
+        $this->withSession(['acting_user_id' => $ada->id])
+            ->post(route('voice.store'), [
+                'clip' => UploadedFile::fake()->createWithContent('clip.webm', 'webm-bytes'),
+                'client_token' => 'token-1',
+            ])
+            ->assertRedirect()
+            ->assertSessionMissing('error');
+
+        $this->assertDatabaseCount('voice_runs', 0);
+        Bus::assertNothingDispatched();
+    }
+
+    public function test_cancel_marks_the_client_token_and_redirects(): void
+    {
+        $ada = User::factory()->create(['name' => 'Ada']);
+
+        $this->withSession(['acting_user_id' => $ada->id])
+            ->post(route('voice.cancel'), ['client_token' => 'token-2'])
+            ->assertRedirect()
+            ->assertSessionMissing('error');
+
+        $this->assertTrue(app(VoiceStop::class)->stopped('token-2'));
+    }
+
+    public function test_cancel_stops_the_open_run_for_the_session(): void
+    {
+        $ada = User::factory()->create(['name' => 'Ada']);
+        $sessionId = str_repeat('b', 40);
+        $run = app(VoiceRunStore::class)->create($sessionId, $ada->id, 'hello');
+        app(VoiceRunStore::class)->claim($run->id);
+
+        $request = HttpRequest::create('/voice/cancel', 'POST', ['client_token' => 'token-3']);
+        $session = app('session')->driver();
+        $session->setId($sessionId);
+        $session->start();
+        $session->put('acting_user_id', $ada->id);
+        $request->setLaravelSession($session);
+
+        app(VoiceController::class)->destroy(
+            $request,
+            app(ActingUser::class),
+            app(VoiceRunStore::class),
+            app(VoiceStop::class),
+        );
+
+        $this->assertSame('cancelled', app(VoiceRunStore::class)->find($run->id)?->status);
+        $this->assertTrue(app(VoiceStop::class)->stopped('token-3'));
+    }
+
+    public function test_a_cancelled_run_is_not_stored_as_a_failure(): void
+    {
+        $ada = User::factory()->create(['name' => 'Ada']);
+        $run = app(VoiceRunStore::class)->create(str_repeat('c', 40), $ada->id, 'hello');
+        $this->app->instance(VoiceAgentRunner::class, new class implements VoiceAgentRunner
+        {
+            public function run(VoiceRun $run, string $actingUserName): string
+            {
+                app(VoiceRunStore::class)->cancel($run->id);
+
+                return 'should not be saved';
+            }
+        });
+
+        $job = new RunVoiceInstruction($run->id);
+        $job->handle(app(VoiceRunStore::class), app(VoiceAgentRunner::class), app(CrmRepository::class));
+
+        $fresh = app(VoiceRunStore::class)->find($run->id);
+        $this->assertNotNull($fresh);
+        $this->assertSame('cancelled', $fresh->status);
+        $this->assertNull($fresh->result);
+    }
+
+    public function test_a_running_process_stops_when_the_run_is_cancelled(): void
+    {
+        $ada = User::factory()->create(['name' => 'Ada']);
+        $run = app(VoiceRunStore::class)->create(str_repeat('d', 40), $ada->id, 'hello');
+        app(VoiceRunStore::class)->claim($run->id);
+        $process = new Process(['php', '-r', 'sleep(30);']);
+        $process->setTimeout(5);
+        $process->start();
+        app(VoiceRunStore::class)->cancel($run->id);
+
+        try {
+            $this->assertTrue(app(NodeVoiceAgentRunner::class)->untilStopped($process, $run->id));
+            $this->assertFalse($process->isRunning());
+        } finally {
+            if ($process->isRunning()) {
+                $process->stop(1);
+            }
+        }
     }
 
     /**

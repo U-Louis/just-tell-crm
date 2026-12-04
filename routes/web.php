@@ -10,6 +10,7 @@ use App\Http\Controllers\Crm\VoiceToolController;
 use App\Http\Middleware\VoiceToken;
 use Illuminate\Support\Facades\Route;
 
+Route::post('/voice/cancel', [VoiceController::class, 'destroy'])->name('voice.cancel');
 Route::post('/voice', [VoiceController::class, 'store'])->name('voice.store');
 Route::middleware(VoiceToken::class)->group(function () {
     Route::get('/voice/catalog', [VoiceToolController::class, 'catalog'])->name('voice.catalog');

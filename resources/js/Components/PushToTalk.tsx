@@ -80,7 +80,7 @@ async function microphoneAvailable(): Promise<boolean> {
 
 export function PushToTalk() {
     const page = usePage<SharedProps>();
-    const { voice, voiceStoreUrl, actingUser } = page.props;
+    const { voice, voiceStoreUrl, voiceCancelUrl, actingUser } = page.props;
     const form = useForm<{ clip: File | null }>({ clip: null });
     const [holding, setHolding] = useState(false);
     const [localMessage, setLocalMessage] = useState<string | null>(null);
@@ -94,9 +94,13 @@ export function PushToTalk() {
     const micFailed = useRef(false);
     const keyboardHeld = useRef(false);
     const sawOpenRun = useRef(false);
+    const clientToken = useRef(crypto.randomUUID());
+    const stopping = useRef(false);
     const beginRef = useRef<(event?: PointerEvent<HTMLButtonElement>) => void>(() => {});
     const endRef = useRef<() => void>(() => {});
-    const busy = form.processing || voice?.status === 'queued' || voice?.status === 'running';
+    const [stopped, setStopped] = useState(false);
+    const serverBusy = form.processing || voice?.status === 'queued' || voice?.status === 'running';
+    const busy = serverBusy && !stopped;
     const voiceError = voice?.status === 'failed' ? voice.result : null;
     const [messages, setMessages] = useState<VoiceMessage[]>(() => readMessages());
     const [toasts, setToasts] = useState<VoiceMessage[]>([]);
@@ -116,11 +120,18 @@ export function PushToTalk() {
             return () => window.clearInterval(id);
         }
 
-        if (sawOpenRun.current && (voice.status === 'finished' || voice.status === 'failed')) {
+        if (sawOpenRun.current && (voice.status === 'finished' || voice.status === 'failed' || voice.status === 'cancelled')) {
             sawOpenRun.current = false;
             router.visit(page.url, { preserveScroll: true });
         }
     }, [page.url, voice]);
+
+    useEffect(() => {
+        if (!serverBusy) {
+            setStopped(false);
+            stopping.current = false;
+        }
+    }, [serverBusy]);
 
     useEffect(() => {
         if (!voice) {
@@ -195,8 +206,25 @@ export function PushToTalk() {
         setLocalMessage(MIC_UNAVAILABLE);
     }
 
+    function stopRequest() {
+        if (!busy || stopping.current) {
+            return;
+        }
+
+        stopping.current = true;
+        const token = clientToken.current;
+        clientToken.current = crypto.randomUUID();
+        setStopped(true);
+        router.post(voiceCancelUrl, { client_token: token }, { preserveScroll: true, preserveState: true });
+    }
+
     async function begin(event?: PointerEvent<HTMLButtonElement>) {
-        if (!actingUser || busy || pressed.current || micUnavailable !== false) {
+        if (busy) {
+            stopRequest();
+            return;
+        }
+
+        if (!actingUser || pressed.current || micUnavailable !== false) {
             return;
         }
 
@@ -265,8 +293,10 @@ export function PushToTalk() {
                 return;
             }
 
+            const token = clientToken.current;
             form.transform(() => ({
                 clip: new File([blob], 'clip.webm', { type: blob.type || 'audio/webm' }),
+                client_token: token,
             }));
             form.post(voiceStoreUrl, { forceFormData: true, preserveScroll: true });
         });
@@ -374,7 +404,8 @@ export function PushToTalk() {
                     data-voice-button
                     data-voice-key={TALK_KEY}
                     data-voice-holding={holding ? 'true' : 'false'}
-                    disabled={!actingUser || busy || micUnavailable !== false}
+                    disabled={(!actingUser || micUnavailable !== false) && !busy}
+                    aria-label={busy ? 'Stop' : undefined}
                     aria-keyshortcuts={TALK_KEY}
                     onPointerDown={begin}
                     onPointerUp={end}

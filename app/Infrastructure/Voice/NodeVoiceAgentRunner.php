@@ -3,11 +3,14 @@
 namespace App\Infrastructure\Voice;
 
 use App\Domain\Crm\VoiceRun;
+use App\Infrastructure\Persistence\Crm\VoiceRunStore;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
 final class NodeVoiceAgentRunner implements VoiceAgentRunner
 {
+    public function __construct(private VoiceRunStore $runs) {}
+
     public function run(VoiceRun $run, string $actingUserName): string
     {
         $environment = getenv();
@@ -33,7 +36,15 @@ final class NodeVoiceAgentRunner implements VoiceAgentRunner
             ], JSON_THROW_ON_ERROR),
             160,
         );
-        $process->run();
+        $process->setOptions(['create_process_group' => true]);
+        if ($this->runs->find($run->id)?->status === 'cancelled') {
+            return '';
+        }
+
+        $process->start();
+        if ($this->untilStopped($process, $run->id)) {
+            return '';
+        }
 
         $payload = $this->payload($process->getOutput());
         if (! $process->isSuccessful() || ($payload['status'] ?? '') !== 'finished') {
@@ -41,6 +52,35 @@ final class NodeVoiceAgentRunner implements VoiceAgentRunner
         }
 
         return is_string($payload['result'] ?? null) ? $payload['result'] : '';
+    }
+
+    public function untilStopped(Process $process, int $runId): bool
+    {
+        if ($this->cancelled($runId)) {
+            if ($process->isRunning()) {
+                $process->stop(1);
+            }
+
+            return true;
+        }
+
+        while ($process->isRunning()) {
+            if ($this->cancelled($runId)) {
+                $process->stop(1);
+
+                return true;
+            }
+
+            $process->checkTimeout();
+            usleep(200000);
+        }
+
+        return $this->cancelled($runId);
+    }
+
+    private function cancelled(int $runId): bool
+    {
+        return $this->runs->find($runId)?->status === 'cancelled';
     }
 
     /**

@@ -44,7 +44,7 @@ export function MicButton({
       <button
         type="button"
         {...props}
-        disabled={loading || props.disabled}
+        disabled={props.disabled}
         aria-busy={loading || undefined}
         aria-pressed={listening}
         aria-label={props["aria-label"] ?? (loading ? "Loading" : listening ? "Stop listening" : "Start listening")}
