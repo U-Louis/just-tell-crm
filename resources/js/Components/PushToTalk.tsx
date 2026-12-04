@@ -1,7 +1,55 @@
+import { Button } from '@/components/ui/button';
 import { MicButton } from '@/components/ui/mic-button';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { SharedProps } from '../types';
+
+const MESSAGE_KEY = 'just-tell.voice-messages';
+
+type VoiceMessage = {
+    key: string;
+    text: string;
+    kind: 'speech' | 'reply';
+};
+
+function readMessages(): VoiceMessage[] {
+    try {
+        const raw = sessionStorage.getItem(MESSAGE_KEY);
+        if (!raw) {
+            return [];
+        }
+
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+            return [];
+        }
+
+        return parsed.filter((item): item is VoiceMessage => {
+            if (!item || typeof item !== 'object') {
+                return false;
+            }
+
+            const message = item as Partial<VoiceMessage>;
+
+            return (
+                (message.kind === 'speech' || message.kind === 'reply') &&
+                typeof message.key === 'string' &&
+                typeof message.text === 'string'
+            );
+        });
+    } catch {
+        return [];
+    }
+}
+
+function writeMessages(messages: VoiceMessage[]) {
+    try {
+        sessionStorage.setItem(MESSAGE_KEY, JSON.stringify(messages));
+    } catch {
+        // The panel still shows the messages for this page view.
+    }
+}
 
 const MIN_HOLD_MS = 300;
 const TALK_KEY = 'v';
@@ -50,6 +98,9 @@ export function PushToTalk() {
     const endRef = useRef<() => void>(() => {});
     const busy = form.processing || voice?.status === 'queued' || voice?.status === 'running';
     const voiceError = voice?.status === 'failed' ? voice.result : null;
+    const [messages, setMessages] = useState<VoiceMessage[]>(() => readMessages());
+    const [toasts, setToasts] = useState<VoiceMessage[]>([]);
+    const known = useRef(new Set(messages.map((message) => message.key)));
 
     useEffect(() => {
         if (!voice) {
@@ -70,6 +121,45 @@ export function PushToTalk() {
             router.visit(page.url, { preserveScroll: true });
         }
     }, [page.url, voice]);
+
+    useEffect(() => {
+        if (!voice) {
+            return;
+        }
+
+        const additions: VoiceMessage[] = [];
+        if (voice.transcript) {
+            const key = `speech:${voice.id}`;
+            if (!known.current.has(key)) {
+                known.current.add(key);
+                additions.push({ key, text: voice.transcript, kind: 'speech' });
+            }
+        }
+
+        if (voice.status === 'finished' && voice.result) {
+            const key = `reply:${voice.id}`;
+            if (!known.current.has(key)) {
+                known.current.add(key);
+                additions.push({ key, text: voice.result, kind: 'reply' });
+            }
+        }
+
+        if (additions.length === 0) {
+            return;
+        }
+
+        setMessages((current) => {
+            const next = [...current, ...additions];
+            writeMessages(next);
+
+            return next;
+        });
+        setToasts((current) => [...current, ...additions]);
+    }, [voice]);
+
+    function dismissToast(key: string) {
+        setToasts((current) => current.filter((message) => message.key !== key));
+    }
 
     useEffect(() => {
         let cancelled = false;
@@ -238,28 +328,79 @@ export function PushToTalk() {
     }, []);
 
     return (
-        <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex max-w-sm flex-col items-end gap-2">
-            {(voice?.transcript || (voice?.result && voice.status === 'finished')) && (
-                <div className="bg-card pointer-events-auto w-full rounded-lg border p-3 text-sm shadow" data-voice-status={voice?.status ?? 'idle'}>
-                    {voice?.transcript && <p data-voice-transcript={voice.transcript}>{voice.transcript}</p>}
-                    {voice?.result && voice.status === 'finished' && <p data-voice-result={voice.result}>{voice.result}</p>}
-                </div>
-            )}
-            <MicButton
-                listening={holding}
-                loading={busy}
-                label={`Speak (${TALK_KEY})`}
-                idleCaption=""
-                errorCaption={localMessage ?? voiceError ?? undefined}
-                data-voice-button
-                data-voice-key={TALK_KEY}
-                data-voice-holding={holding ? 'true' : 'false'}
-                disabled={!actingUser || busy || micUnavailable !== false}
-                aria-keyshortcuts={TALK_KEY}
-                onPointerDown={begin}
-                onPointerUp={end}
-                onContextMenu={(event) => event.preventDefault()}
-            />
+        <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex items-end gap-3" data-voice-status={voice?.status ?? 'idle'}>
+            <Sheet>
+                <SheetTrigger
+                    render={<Button variant="outline" size="sm" className="pointer-events-auto mb-24" data-voice-messages />}
+                >
+                    Messages
+                </SheetTrigger>
+                <SheetContent side="right">
+                    <SheetHeader>
+                        <SheetTitle>Messages</SheetTitle>
+                    </SheetHeader>
+                    <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-6 pb-6" data-voice-log>
+                        {messages.length === 0 ? (
+                            <p className="text-muted-foreground">No messages yet.</p>
+                        ) : (
+                            messages.map((message) => (
+                                <p key={message.key} className="bg-card rounded-lg border p-3 text-sm" data-voice-log-message={message.text}>
+                                    {message.text}
+                                </p>
+                            ))
+                        )}
+                    </div>
+                </SheetContent>
+            </Sheet>
+            <div className="flex w-56 flex-col items-end gap-2">
+                {toasts.map((toast) => (
+                    <div
+                        key={toast.key}
+                        className="voice-toast bg-card w-full rounded-lg border p-3 text-sm shadow"
+                        data-voice-transcript={toast.kind === 'speech' ? toast.text : undefined}
+                        data-voice-result={toast.kind === 'reply' ? toast.text : undefined}
+                        onAnimationEnd={() => dismissToast(toast.key)}
+                    >
+                        {toast.text}
+                    </div>
+                ))}
+                <style>{toastStyles}</style>
+                <MicButton
+                    listening={holding}
+                    loading={busy}
+                    label={`Speak (${TALK_KEY})`}
+                    idleCaption=""
+                    errorCaption={voiceError ?? localMessage ?? undefined}
+                    data-voice-button
+                    data-voice-key={TALK_KEY}
+                    data-voice-holding={holding ? 'true' : 'false'}
+                    disabled={!actingUser || busy || micUnavailable !== false}
+                    aria-keyshortcuts={TALK_KEY}
+                    onPointerDown={begin}
+                    onPointerUp={end}
+                    onContextMenu={(event) => event.preventDefault()}
+                />
+            </div>
         </div>
     );
 }
+
+const toastStyles = `
+.voice-toast {
+  animation: voice-toast-rise 9s linear forwards;
+}
+@keyframes voice-toast-rise {
+  0% { opacity: 1; transform: translateY(0); }
+  55% { opacity: 1; transform: translateY(-1rem); }
+  100% { opacity: 0; transform: translateY(-2.75rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-toast {
+    animation: voice-toast-fade 9s linear forwards;
+  }
+}
+@keyframes voice-toast-fade {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+`;
