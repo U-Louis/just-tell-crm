@@ -42,7 +42,7 @@ export default function Index({ estimates, count, page, pageCount, query, previo
                     onChange={(event) => search.setData('q', event.target.value)}
                 />
                 <IconTooltip label="Search">
-                    <Button type="submit" variant="outline" size="icon" aria-label="Search" className="cursor-pointer">
+                    <Button type="submit" variant="outline" size="icon" aria-label="Search">
                         <Search />
                     </Button>
                 </IconTooltip>

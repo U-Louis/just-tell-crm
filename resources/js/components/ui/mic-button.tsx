@@ -13,6 +13,7 @@ const pills = [
 export function MicButton({
   defaultListening = false,
   listening: listeningProp,
+  loading = false,
   label = "Speak",
   idleCaption = "Off",
   listeningCaption = "Listening",
@@ -22,6 +23,7 @@ export function MicButton({
 }: {
   defaultListening?: boolean
   listening?: boolean
+  loading?: boolean
   label?: string
   idleCaption?: string
   listeningCaption?: string
@@ -29,36 +31,38 @@ export function MicButton({
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
   const [uncontrolled, setUncontrolled] = useState(defaultListening)
   const listening = listeningProp ?? uncontrolled
-  const showingError = !listening && Boolean(errorCaption)
+  const showingError = !loading && !listening && Boolean(errorCaption)
 
   return (
     <div className="pointer-events-none flex flex-col items-center">
       <div
         className="mic-try pointer-events-none relative grid size-44 place-items-center"
-        data-listening={listening ? "" : undefined}
+        data-listening={listening && !loading ? "" : undefined}
       >
       <span className="mic-try-wave" aria-hidden />
       <span className="mic-try-wave mic-try-wave-late" aria-hidden />
       <button
         type="button"
         {...props}
+        disabled={loading || props.disabled}
+        aria-busy={loading || undefined}
         aria-pressed={listening}
-        aria-label={props["aria-label"] ?? (listening ? "Stop listening" : "Start listening")}
+        aria-label={props["aria-label"] ?? (loading ? "Loading" : listening ? "Stop listening" : "Start listening")}
         onClick={(event) => {
           if (listeningProp === undefined) {
             setUncontrolled((on) => !on)
           }
           onClick?.(event)
         }}
-        className="pointer-events-auto relative z-1 grid size-28 place-items-center overflow-hidden rounded-full bg-primary text-primary-foreground shadow-[0_14px_32px_-16px_var(--primary)] transition-transform outline-none focus-visible:ring-3 focus-visible:ring-ring/40 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:active:scale-100"
+        className={`pointer-events-auto relative z-1 grid size-28 cursor-pointer place-items-center overflow-hidden rounded-full bg-primary text-primary-foreground shadow-[0_14px_32px_-16px_var(--primary)] transition-transform outline-none focus-visible:ring-3 focus-visible:ring-ring/40 active:scale-95 disabled:cursor-default ${props.disabled && !loading ? "disabled:opacity-40 disabled:shadow-none disabled:active:scale-100" : ""}`}
       >
         <span
-          className={`font-heading text-base tracking-wide whitespace-nowrap transition-opacity duration-200 ${listening ? "opacity-0" : "opacity-100"}`}
+          className={`font-heading text-base tracking-wide whitespace-nowrap transition-opacity duration-200 ${listening || loading ? "opacity-0" : "opacity-100"}`}
         >
           {label}
         </span>
         <span
-          className={`absolute flex h-9 items-center gap-[5px] transition-opacity duration-200 ${listening ? "opacity-100" : "opacity-0"}`}
+          className={`absolute flex h-9 items-center gap-[5px] transition-opacity duration-200 ${listening && !loading ? "opacity-100" : "opacity-0"}`}
           aria-hidden
         >
           {pills.map((pill) => (
@@ -73,6 +77,10 @@ export function MicButton({
             />
           ))}
         </span>
+        <span
+          className={`mic-try-spinner absolute ${loading ? "opacity-100" : "opacity-0"}`}
+          aria-hidden
+        />
       </button>
         <style>{micStyles}</style>
       </div>
@@ -81,7 +89,7 @@ export function MicButton({
         role={showingError ? "status" : undefined}
         data-voice-message={showingError ? errorCaption : undefined}
       >
-        {showingError ? errorCaption : listening ? listeningCaption : idleCaption}
+        {showingError ? errorCaption : loading ? "Loading" : listening ? listeningCaption : idleCaption}
       </span>
     </div>
   )
@@ -108,6 +116,18 @@ const micStyles = `
   0% { transform: scale(1); opacity: 0.9; }
   100% { transform: scale(1.55); opacity: 0; }
 }
+.mic-try-spinner {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9999px;
+  border: 3px solid color-mix(in oklch, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  animation: mic-try-spin 0.7s linear infinite;
+  pointer-events: none;
+}
+@keyframes mic-try-spin {
+  to { transform: rotate(360deg); }
+}
 .mic-try-pill {
   width: 5px;
   height: 10px;
@@ -133,6 +153,9 @@ const micStyles = `
   .mic-try[data-listening] .mic-try-pill {
     animation: none;
     height: calc(var(--peak) * 36px);
+  }
+  .mic-try-spinner {
+    animation: none;
   }
 }
 `

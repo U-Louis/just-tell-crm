@@ -46,7 +46,7 @@ function PageLink({ href, label, children }: { href: string | null; label: strin
     }
 
     return (
-        <Link href={href} aria-label={label} className={buttonVariants({ variant: 'outline', size: 'icon', className: 'size-8 cursor-pointer' })}>
+        <Link href={href} aria-label={label} className={buttonVariants({ variant: 'outline', size: 'icon', className: 'size-8' })}>
             {children}
         </Link>
     );

@@ -236,19 +236,17 @@ export function PushToTalk() {
         };
     }, []);
 
-    const statusLabel = voice?.status === 'queued' || voice?.status === 'running' ? 'Working on it.' : null;
-
     return (
         <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex max-w-sm flex-col items-end gap-2">
-            {(voice?.transcript || voice?.result || statusLabel) && (
+            {(voice?.transcript || voice?.result) && (
                 <div className="bg-card pointer-events-auto w-full rounded-lg border p-3 text-sm shadow" data-voice-status={voice?.status ?? 'idle'}>
                     {voice?.transcript && <p data-voice-transcript={voice.transcript}>{voice.transcript}</p>}
-                    {statusLabel && <p role="status">{statusLabel}</p>}
                     {voice?.result && (voice.status === 'finished' || voice.status === 'failed') && <p data-voice-result={voice.result}>{voice.result}</p>}
                 </div>
             )}
             <MicButton
                 listening={holding}
+                loading={busy}
                 label={`Speak (${TALK_KEY})`}
                 idleCaption=""
                 errorCaption={localMessage ?? undefined}
